@@ -1,48 +1,85 @@
-# News Mood — AI Pipeline Documentation
+# README — News Mood
 
-## Overview
-The AI Pipeline safely rewrites real news articles into distinct emotional tones (`neutral`, `happy`, `sad`, `ironic`, `optimistic`) while guaranteeing 100% factual accuracy relative to the original source text.
+## Запуск
 
----
+1. Установите зависимости:  
+   `npm install`
 
-## 1. LLM Model Selection
-* **Primary Model:** `qwen/qwen3.6-27b` (configurable via `LLM_MODEL`).
-* **Why it was chosen:** High instruction-following performance for strict JSON generation, strong bilingual context retention, minimal hallucination rates, and cost efficiency on standard API endpoints.
+2. Создайте `.env` в корне:
+   ```env
+   DATABASE_URL="file:./dev.db"
+   LLM_API_URL="ваш_эндпоинт"
+   LLM_API_KEY="ваш_ключ"
+   LLM_MODEL="ваша_модель"
+   ```
 
----
+3. Примените миграции Prisma:  
+   `npx prisma migrate dev --name init`
 
-## 2. Pipeline Architecture & Fact Ledger
-1. **Source Ingestion:** Articles ingested via RSS are stored in SQLite (`News` table).
-2. **Lazy Fact Extraction:** Upon the first rewrite request for a news article, structured facts are extracted once using `Zod` validation:
-   - `people`, `organizations`, `locations`, `dates`, `numbers`, `percentages`, `money`, `quotes`, `events`.
-3. **Fact Persistence:** Facts are stored in the database (`Fact` table) to prevent re-extraction overhead.
-
----
-
-## 3. Verification Architecture
-Verification employs a **Hybrid Engine** combining deterministic rules and LLM evaluation:
-
-### Deterministic Checks (Zero False Negatives for Strict Values)
-- **Numbers, Percentages, and Money:** Extracted and checked against original values. Any missing number or invented number causes an instant `FAIL`.
-- **Quotes:** Verified using normalized phrase comparison.
-- **Dates:** Validated against string matches in source.
-
-### LLM Critic (Semantic & Entity Verification)
-- Checks whether new named entities (`people`, `organizations`, `locations`) or ungrounded motives/causes were introduced during tone transformation.
+4. Запустите сервер:  
+   `npm run dev`  
+   Откройте `http://localhost:3000` и нажмите «Fetch news from sources» для загрузки RSS-лент.
 
 ---
 
-## 4. Retries & Statuses
-* **Statuses:** Every rewrite record maintains a status: `PENDING`, `VERIFIED`, or `REJECTED`.
-* **Retry Loop:**
-  1. Generate rewrite.
-  2. Run Hybrid Verification.
-  3. If **FAIL**: Formulate a new prompt containing the failure reason and retry up to 2 additional times (3 attempts max).
-  4. If all attempts fail, save record as `REJECTED`. Unverified rewrites are flagged and never presented to end users as valid news content.
+## Источники новостей
+
+Список RSS-лент находится в `src/config/sources.ts`. По умолчанию добавлен `The New York Times World`. Вы можете добавлять свои источники, указав `name` и `url`. При ингесте парсятся заголовок, текст, ссылка, дата, картинка. Дубли исключаются по хешу ссылки.
 
 ---
 
-## 5. Free-Tier Optimizations & Caching
-* **On-Demand Generation:** Mood variants are generated lazily when requested by the user rather than pre-generating all moods upon ingestion.
-* **Database Caching:** Unique combinations of `(newsId, mood)` are saved to the `Rewrite` table and served directly on subsequent queries.
-* **Minimal Context Footprint:** Fact Ledgers act as condensed representations of source articles, minimizing token consumption on validation and retry loops.
+## Хранение данных
+
+Используется SQLite + Prisma. Три таблицы:
+
+- **News** – оригинальная новость (заголовок, текст, источник, дата, картинка).
+- **Rewrite** – переписанная версия для конкретного тона. Уникальность: `(newsId, mood)`. Хранит текст, статус верификации (`VERIFIED`/`REJECTED`) и детали.
+- **Fact** – извлечённые факты (категории: люди, организации, локации, даты, числа, проценты, деньги, цитаты, события). Факты извлекаются один раз и кешируются.
+
+---
+
+## Переписывание тона
+
+Процесс запускается по запросу пользователя (или через `POST /api/news/:id/rewrite`):
+
+1. Проверяется кеш в БД – если версия для запрошенного тона уже есть, она возвращается.
+2. Иначе извлекаются факты (если их нет) с помощью LLM.
+3. Генерируется переписанный текст (до 3 попыток). В промпт передаются факт-леджер и строгие правила (не добавлять новые факты, не менять числа/даты/цитаты).
+4. После каждой генерации запускается верификация. Если она не пройдена – делается повторная попытка с указанием ошибки.
+5. Результат сохраняется со статусом `VERIFIED` или `REJECTED`.
+
+---
+
+## Проверка фактов
+
+Двухуровневая:
+
+1. **Детерминированная** – проверяет, что все числа, даты, деньги, проценты и прямые цитаты из оригинала присутствуют в переписанном тексте в неизменном виде. Любое новое число или изменённая цитата → провал.
+2. **LLM-критик** – если детерминированный этап пройден, вызывается второй LLM-запрос, который проверяет, не появились ли новые люди, организации, локации, и не искажены ли действия существующих сущностей.
+
+Только при успехе обеих проверок текст считается верифицированным.
+
+---
+
+## Использование AI
+
+LLM применяется для трёх задач:
+- извлечение фактов (структурированный факт-леджер);
+- переписывание текста в заданном тоне;
+- верификация-критик (вторая проверка).
+
+Настройки модели задаются через переменные окружения (`LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL`). Все запросы имеют таймаут 30 секунд и автоматические повторные попытки при ошибках.
+
+---
+
+## Технологии
+
+Node.js, Express, TypeScript, Prisma (SQLite), `rss-parser`, Zod, Jest. Фронтенд – чистый JS, CSS-переменные, адаптивная вёрстка.
+
+## Основные команды
+
+- `npm run dev` – разработка
+- `npm run build` – сборка
+- `npm run ingest` – ручной ингест новостей
+- `npm test` – тесты
+- `npx prisma studio` – просмотр БД
