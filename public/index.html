@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    name="description"
+    content="News Mood — read real news from open RSS sources in different emotional tones: neutral, happy, sad, ironic, optimistic. Facts stay unchanged."
+  />
+  <title>News Mood — Real news. Different moods.</title>
+  <link
+    rel="icon"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='0.9em' font-size='90'%3E%F0%9F%93%B0%3C/text%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-mood="neutral">
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand-block">
+        <a class="brand" href="#/">News&nbsp;Mood</a>
+        <p class="tagline">Real news. Different moods. Facts untouched.</p>
+      </div>
+
+      <fieldset class="mood-switcher" aria-label="Reading mood">
+        <legend class="visually-hidden">Choose a reading mood</legend>
+        <label class="mood-option">
+          <input class="mood-input" type="radio" name="mood" value="neutral" />
+          <span class="mood-pill">Neutral</span>
+        </label>
+        <label class="mood-option">
+          <input class="mood-input" type="radio" name="mood" value="happy" />
+          <span class="mood-pill">Happy</span>
+        </label>
+        <label class="mood-option">
+          <input class="mood-input" type="radio" name="mood" value="sad" />
+          <span class="mood-pill">Sad</span>
+        </label>
+        <label class="mood-option">
+          <input class="mood-input" type="radio" name="mood" value="ironic" />
+          <span class="mood-pill">Ironic</span>
+        </label>
+        <label class="mood-option">
+          <input class="mood-input" type="radio" name="mood" value="optimistic" />
+          <span class="mood-pill">Optimistic</span>
+        </label>
+      </fieldset>
+    </div>
+  </header>
+
+  <main id="main-content" class="container" tabindex="-1"></main>
+
+  <footer class="site-footer">
+    <p>
+      Articles are fetched from public RSS feeds and rewritten by AI. Every rewrite is checked
+      against a fact ledger (names, dates, numbers, quotes). Always verify information in the
+      original source.
+    </p>
+  </footer>
+
+  <div id="live-region" class="visually-hidden" role="status" aria-live="polite"></div>
+
+  <noscript>
+    <div class="noscript-banner">News Mood needs JavaScript to load news from the API.</div>
+  </noscript>
+
+  <script src="app.js"></script>
+</body>
+</html>

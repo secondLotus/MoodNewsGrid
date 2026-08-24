@@ -29,34 +29,128 @@ type RssItem = {
   content?: string;
   contentSnippet?: string;
   summary?: string;
-  enclosure?: { url?: string };
+  enclosure?: { url?: string; type?: string };
+  'media:content'?: {
+    $?: { url?: string; width?: string; height?: string };
+    url?: string;
+    medium?: string;
+  } | Array<{
+    $?: { url?: string; width?: string; height?: string };
+    url?: string;
+    medium?: string;
+  }>;
+  'media:thumbnail'?: {
+    $?: { url?: string; width?: string; height?: string };
+    url?: string;
+  } | Array<{
+    $?: { url?: string; width?: string; height?: string };
+    url?: string;
+  }>;
+  'media:group'?: {
+    'media:content'?: Array<{ $?: { url?: string }; url?: string }>;
+    'media:thumbnail'?: Array<{ $?: { url?: string }; url?: string }>;
+  };
   [key: string]: unknown;
 };
 
 function extractImageUrl(item: RssItem): string | null {
-  if (item.enclosure && typeof item.enclosure.url === 'string') {
-    return item.enclosure.url;
+  // 1. Проверяем enclosure
+  if (item.enclosure?.url) {
+    const url = item.enclosure.url;
+    if (isImageUrl(url)) {
+      return url;
+    }
   }
 
+  // 2. Проверяем media:content (с учетом $ структуры)
   const mediaContent = item['media:content'];
-  if (
-    mediaContent &&
-    typeof mediaContent === 'object' &&
-    typeof (mediaContent as { url?: string }).url === 'string'
-  ) {
-    return (mediaContent as { url: string }).url;
+  if (mediaContent) {
+    if (Array.isArray(mediaContent)) {
+      for (const media of mediaContent) {
+        const url = media?.$?.url || media?.url;
+        if (url && isImageUrl(url)) {
+          return url;
+        }
+      }
+    } else {
+      const url = mediaContent?.$?.url || mediaContent?.url;
+      if (url && isImageUrl(url)) {
+        return url;
+      }
+    }
   }
 
+  // 3. Проверяем media:thumbnail (с учетом $ структуры)
   const mediaThumbnail = item['media:thumbnail'];
-  if (
-    mediaThumbnail &&
-    typeof mediaThumbnail === 'object' &&
-    typeof (mediaThumbnail as { url?: string }).url === 'string'
-  ) {
-    return (mediaThumbnail as { url: string }).url;
+  if (mediaThumbnail) {
+    if (Array.isArray(mediaThumbnail)) {
+      for (const media of mediaThumbnail) {
+        const url = media?.$?.url || media?.url;
+        if (url && isImageUrl(url)) {
+          return url;
+        }
+      }
+    } else {
+      const url = mediaThumbnail?.$?.url || mediaThumbnail?.url;
+      if (url && isImageUrl(url)) {
+        return url;
+      }
+    }
+  }
+
+  // 4. Проверяем media:group
+  const mediaGroup = item['media:group'];
+  if (mediaGroup) {
+    const groupContent = mediaGroup['media:content'];
+    if (groupContent && Array.isArray(groupContent)) {
+      for (const media of groupContent) {
+        const url = media?.$?.url || media?.url;
+        if (url && isImageUrl(url)) {
+          return url;
+        }
+      }
+    }
+
+    const groupThumbnail = mediaGroup['media:thumbnail'];
+    if (groupThumbnail && Array.isArray(groupThumbnail)) {
+      for (const media of groupThumbnail) {
+        const url = media?.$?.url || media?.url;
+        if (url && isImageUrl(url)) {
+          return url;
+        }
+      }
+    }
+  }
+
+  // 5. Извлекаем первую картинку из HTML content/summary
+  const htmlContent = item.content || item.summary || '';
+  if (htmlContent) {
+    const imgMatch = htmlContent.match(/<img[^>]+src=["']([^"']+)["']/i);
+    if (imgMatch && imgMatch[1] && isImageUrl(imgMatch[1])) {
+      return imgMatch[1];
+    }
   }
 
   return null;
+}
+
+function isImageUrl(url: string): boolean {
+  if (!url) return false;
+  
+  const lowerUrl = url.toLowerCase();
+  
+  // Отсекаем явно не-картинки
+  if (lowerUrl.includes('audio') || lowerUrl.includes('video')) {
+    return false;
+  }
+  
+  // Проверяем расширения
+  const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg'];
+  if (imageExtensions.some(ext => lowerUrl.includes(ext))) {
+    return true;
+  }
+  
+  return false;
 }
 
 function extractOriginalText(item: RssItem): string {
@@ -76,6 +170,14 @@ async function ingestSource(source: { name: string; url: string }): Promise<Sour
     timeout: 15000,
     headers: {
       'User-Agent': 'NewsMood/1.0 (news-mood backend)'
+    },
+    customFields: {
+      item: [
+        ['media:content', 'media:content'],
+        ['media:thumbnail', 'media:thumbnail'],
+        ['media:group', 'media:group'],
+        ['enclosure', 'enclosure']
+      ]
     }
   });
 
@@ -104,7 +206,7 @@ async function ingestSource(source: { name: string; url: string }): Promise<Sour
 
     const originalText = extractOriginalText(item);
     const publishedAt = parsePublishedAt(item);
-    const imageUrl = extractImageUrl(item);
+    const imageUrl = extractImageUrl(item as RssItem);
 
     await prisma.news.create({
       data: {
