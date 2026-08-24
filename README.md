@@ -1,4 +1,6 @@
-# README — News Mood
+![Главная страница](/assets/image.png)
+
+# README - News Mood
 
 ## Запуск
 
