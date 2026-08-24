@@ -6,6 +6,15 @@ export interface LlmRewriteResult {
   verificationDetails: string;
 }
 
+interface LlmApiResponse {
+  choices?: Array<{
+    message?: {
+      content?: string;
+    };
+  }>;
+}
+
+
 export async function generateLlmRewrite(
   news: News,
   mood: string
@@ -71,8 +80,8 @@ Now write the full ${mood} version of this news article. Then verify it and prov
       );
     }
 
-    const data = await response.json();
-    const content: unknown = data?.choices?.[0]?.message?.content;
+    const data = (await response.json()) as LlmApiResponse;
+    const content = data?.choices?.[0]?.message?.content;
 
     if (typeof content !== 'string' || content.length === 0) {
       throw new Error('LLM response did not contain usable content.');
@@ -139,4 +148,83 @@ Now write the full ${mood} version of this news article. Then verify it and prov
   } finally {
     clearTimeout(timeout);
   }
+}
+export async function callLlmApi(
+  systemPrompt: string,
+  userPrompt: string,
+  temperature: number = 0.2
+): Promise<string> {
+  const apiUrl = process.env.LLM_API_URL;
+  const apiKey = process.env.LLM_API_KEY;
+  const model = process.env.LLM_MODEL || 'qwen/qwen3.6-27b';
+
+  if (!apiUrl || !apiKey) {
+    throw new Error('LLM is not configured. Set LLM_API_URL and LLM_API_KEY in environment.');
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+
+  try {
+    const response = await fetch(apiUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature,
+        max_tokens: 1500
+      }),
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error(`LLM API request failed [${response.status}]: ${errorBody.slice(0, 200)}`);
+    }
+
+    const data = (await response.json()) as LlmApiResponse;
+    const content = (data as any)?.choices?.[0]?.message?.content;
+
+    if (typeof content !== 'string' || !content.trim()) {
+      throw new Error('LLM returned an empty response.');
+    }
+
+    return content.trim();
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error('LLM request timed out after 30 seconds.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export function parseJsonResponse<T>(rawContent: string, parseFn: (data: unknown) => T): T {
+  let jsonString = rawContent.trim();
+
+  if (jsonString.startsWith('```')) {
+    jsonString = jsonString.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonString);
+  } catch {
+    const match = jsonString.match(/\{[\s\S]*\}/);
+    if (match) {
+      parsed = JSON.parse(match[0]);
+    } else {
+      throw new Error('Failed to parse JSON structure from LLM response.');
+    }
+  }
+
+  return parseFn(parsed);
 }
