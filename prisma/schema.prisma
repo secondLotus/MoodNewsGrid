@@ -1,0 +1,52 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model News {
+  id           String   @id @default(cuid())
+  title        String
+  originalText String
+  sourceName   String
+  sourceUrl    String
+  publishedAt  DateTime
+  fetchedAt    DateTime
+  imageUrl     String?
+  contentHash  String   @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  rewrites Rewrite[]
+  facts    Fact[]
+}
+
+model Rewrite {
+  id                  String   @id @default(cuid())
+  newsId              String
+  mood                String
+  rewrittenText       String
+  verificationStatus  String
+  verificationDetails String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  news News @relation(fields: [newsId], references: [id], onDelete: Cascade)
+
+  @@unique([newsId, mood], name: "newsId_mood")
+}
+
+model Fact {
+  id              String   @id @default(cuid())
+  newsId          String
+  category        String
+  value           String
+  normalizedValue String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  news News @relation(fields: [newsId], references: [id], onDelete: Cascade)
+}
